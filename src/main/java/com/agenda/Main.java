@@ -1,5 +1,11 @@
 package com.agenda;
 
+import com.agenda.model.Persona;
+import com.agenda.model.Direccion;
+import com.agenda.service.PersonaService;
+import com.agenda.factory.RepositoryFactory;
+import com.agenda.repository.IPersonaRepository;
+import com.agenda.repository.IDireccionRepository;
 import javafx.application.Application;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -22,14 +28,16 @@ public class Main extends Application {
     private ListView<Direccion> listaDirecciones;
     private Button btnAgregarDireccion, btnSeleccionarDireccionExistente;
     private ComboBox<Direccion> comboDireccionesCompartidas;
-    private PersonaDAO personaDAO;
-    private DireccionDAO direccionDAO;
+    private PersonaService personaService;
+    private IDireccionRepository direccionRepository;
     private Persona personaSeleccionada;
 
     @Override
     public void start(Stage primaryStage) {
-        personaDAO = new PersonaDAO();
-        direccionDAO = new DireccionDAO();
+        // Inicializar servicios con inyección de dependencias
+        IPersonaRepository personaRepo = RepositoryFactory.getPersonaRepository();
+        direccionRepository = RepositoryFactory.getDireccionRepository();
+        personaService = new PersonaService(personaRepo, direccionRepository);
 
         // Crear interfaz completa
         BorderPane root = new BorderPane();
@@ -37,8 +45,8 @@ public class Main extends Application {
         root.setCenter(crearTabla());
         root.setBottom(crearFormulario());
 
-        Scene scene = new Scene(root, 1000, 750);
-        primaryStage.setTitle("Gestión de Agenda - MariaDB");
+        Scene scene = new Scene(root, 1100, 800);
+        primaryStage.setTitle("Gestión de Agenda - SOLID Design");
         primaryStage.setScene(scene);
         primaryStage.show();
 
@@ -48,13 +56,13 @@ public class Main extends Application {
     }
 
     private HBox crearTitulo() {
-        Label titulo = new Label("Gestión de Agenda - Con Múltiples Direcciones");
-        titulo.setStyle("-fx-font-size: 20px; -fx-font-weight: bold;");
+        Label titulo = new Label("Sistema de Agenda - Principios SOLID");
+        titulo.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: white;");
 
         HBox hbox = new HBox(titulo);
         hbox.setAlignment(Pos.CENTER);
         hbox.setPadding(new Insets(15));
-        hbox.setStyle("-fx-background-color: #0fd4f2; -fx-text-fill: white;");
+        hbox.setStyle("-fx-background-color: #2c3e50;");
         return hbox;
     }
 
@@ -69,9 +77,9 @@ public class Main extends Application {
         colNombre.setPrefWidth(200);
         colNombre.setCellValueFactory(new PropertyValueFactory<>("nombre"));
 
-        TableColumn<Persona, String> colDireccion = new TableColumn<>("Dirección Principal");
-        colDireccion.setPrefWidth(300);
-        colDireccion.setCellValueFactory(cellData -> {
+        TableColumn<Persona, String> colDireccionPrincipal = new TableColumn<>("Dirección Principal");
+        colDireccionPrincipal.setPrefWidth(350);
+        colDireccionPrincipal.setCellValueFactory(cellData -> {
             Direccion dirPrincipal = cellData.getValue().obtenerDireccionPrincipal();
             return new javafx.beans.property.SimpleStringProperty(
                     dirPrincipal != null ? dirPrincipal.toString() : "(sin dirección)"
@@ -86,15 +94,16 @@ public class Main extends Application {
                 )
         );
 
-        TableColumn<Persona, String> colTotalDirecciones = new TableColumn<>("# Direcciones");
-        colTotalDirecciones.setPrefWidth(100);
-        colTotalDirecciones.setCellValueFactory(cellData ->
-                new javafx.beans.property.SimpleStringProperty(
-                        String.valueOf(cellData.getValue().getDirecciones().size())
-                )
+        TableColumn<Persona, Integer> colNumDirecciones = new TableColumn<>("# Direcciones");
+        colNumDirecciones.setPrefWidth(100);
+        colNumDirecciones.setCellValueFactory(cellData ->
+                new javafx.beans.property.SimpleIntegerProperty(
+                        cellData.getValue().getDirecciones().size()
+                ).asObject()
         );
 
-        tablaPersonas.getColumns().addAll(colId, colNombre, colDireccion, colTelefonos, colTotalDirecciones);
+        tablaPersonas.getColumns().addAll(colId, colNombre, colDireccionPrincipal,
+                colTelefonos, colNumDirecciones);
         return tablaPersonas;
     }
 
@@ -115,25 +124,25 @@ public class Main extends Application {
 
         // Panel de teléfonos
         VBox panelTelefonos = new VBox(5);
-        panelTelefonos.getChildren().add(new Label("Teléfono:"));
+        panelTelefonos.getChildren().add(new Label("Teléfonos:"));
 
-        HBox panelInput = new HBox(5);
+        HBox panelInputTelefono = new HBox(5);
         txtTelefono = new TextField();
         txtTelefono.setPromptText("Ingrese un teléfono");
-        Button btnAgregarTel = new Button("Agregar");
+        Button btnAgregarTel = new Button("Agregar Teléfono");
         btnAgregarTel.setOnAction(e -> agregarTelefono());
-        panelInput.getChildren().addAll(txtTelefono, btnAgregarTel);
+        panelInputTelefono.getChildren().addAll(txtTelefono, btnAgregarTel);
         HBox.setHgrow(txtTelefono, Priority.ALWAYS);
 
         listaTelefonos = new ListView<>();
-        listaTelefonos.setPrefHeight(100);
+        listaTelefonos.setPrefHeight(80);
 
         Button btnEliminarTel = new Button("Eliminar Teléfono Seleccionado");
         btnEliminarTel.setOnAction(e -> eliminarTelefono());
 
-        panelTelefonos.getChildren().addAll(panelInput, listaTelefonos, btnEliminarTel);
+        panelTelefonos.getChildren().addAll(panelInputTelefono, listaTelefonos, btnEliminarTel);
 
-        // Panel de direcciones (NUEVO)
+        // Panel de direcciones
         VBox panelDirecciones = crearPanelDirecciones();
 
         // Panel de botones principales
@@ -144,20 +153,19 @@ public class Main extends Application {
         btnNuevo.setOnAction(e -> nuevaPersona());
 
         Button btnGuardar = new Button("Guardar");
-        btnGuardar.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white;");
+        btnGuardar.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-weight: bold;");
         btnGuardar.setOnAction(e -> guardarPersona());
 
         Button btnEliminar = new Button("Eliminar");
-        btnEliminar.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white;");
+        btnEliminar.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-weight: bold;");
         btnEliminar.setOnAction(e -> eliminarPersona());
 
         botones.getChildren().addAll(btnNuevo, btnGuardar, btnEliminar);
 
         formulario.getChildren().addAll(
-                new Label("Datos de la Persona:"),
+                new Label("DATOS DE LA PERSONA:"),
                 grid,
                 new Separator(),
-                new Label("Direcciones:"),
                 panelDirecciones,
                 new Separator(),
                 panelTelefonos,
@@ -171,7 +179,10 @@ public class Main extends Application {
     private VBox crearPanelDirecciones() {
         VBox panel = new VBox(10);
         panel.setPadding(new Insets(10));
-        panel.setStyle("-fx-border-color: #bdc3c7; -fx-border-radius: 5;");
+        panel.setStyle("-fx-border-color: #3498db; -fx-border-radius: 5; -fx-border-width: 2;");
+
+        Label titulo = new Label("DIRECCIONES (Múltiples por persona, pueden ser compartidas)");
+        titulo.setStyle("-fx-font-weight: bold; -fx-text-fill: #2980b9;");
 
         // Lista de direcciones
         listaDirecciones = new ListView<>();
@@ -182,6 +193,7 @@ public class Main extends Application {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
+                    setStyle("");
                 } else {
                     setText(item.toString());
                     if (item.isCompartida()) {
@@ -193,39 +205,74 @@ public class Main extends Application {
             }
         });
 
+        // Radio buttons para tipo de uso
+        ToggleGroup grupoTipoUso = new ToggleGroup();
+        RadioButton rbPrincipal = new RadioButton("Principal");
+        rbPrincipal.setToggleGroup(grupoTipoUso);
+        rbPrincipal.setSelected(true);
+        RadioButton rbSecundario = new RadioButton("Secundario");
+        rbSecundario.setToggleGroup(grupoTipoUso);
+
+        HBox panelTipoUso = new HBox(10, new Label("Tipo de uso:"), rbPrincipal, rbSecundario);
+
         // Botones para direcciones
         HBox botonesDirecciones = new HBox(10);
 
-        btnAgregarDireccion = new Button("Nueva Dirección");
-        btnAgregarDireccion.setOnAction(e -> mostrarDialogoNuevaDireccion());
+        btnAgregarDireccion = new Button("+ Nueva Dirección");
+        btnAgregarDireccion.setOnAction(e -> {
+            Direccion nueva = mostrarDialogoNuevaDireccion();
+            if (nueva != null) {
+                nueva.setTipoUso(rbPrincipal.isSelected() ? "PRINCIPAL" : "SECUNDARIO");
+                listaDirecciones.getItems().add(nueva);
+            }
+        });
 
-        btnSeleccionarDireccionExistente = new Button("Usar Dirección Existente");
-        btnSeleccionarDireccionExistente.setOnAction(e -> mostrarSeleccionDireccionExistente());
+        btnSeleccionarDireccionExistente = new Button("↺ Usar Dirección Existente");
+        btnSeleccionarDireccionExistente.setOnAction(e -> {
+            Direccion seleccionada = mostrarSeleccionDireccionExistente();
+            if (seleccionada != null && !listaDirecciones.getItems().contains(seleccionada)) {
+                seleccionada.setTipoUso(rbPrincipal.isSelected() ? "PRINCIPAL" : "SECUNDARIO");
+                listaDirecciones.getItems().add(seleccionada);
+            }
+        });
 
-        Button btnEliminarDireccion = new Button("Eliminar Dirección");
-        btnEliminarDireccion.setOnAction(e -> eliminarDireccionSeleccionada());
+        Button btnEliminarDireccion = new Button("✖ Eliminar Dirección");
+        btnEliminarDireccion.setOnAction(e -> {
+            Direccion seleccionada = listaDirecciones.getSelectionModel().getSelectedItem();
+            if (seleccionada != null) {
+                listaDirecciones.getItems().remove(seleccionada);
+            }
+        });
 
         botonesDirecciones.getChildren().addAll(
                 btnAgregarDireccion, btnSeleccionarDireccionExistente, btnEliminarDireccion
         );
 
-        // Combo para direcciones compartidas
+        // Combo para direcciones compartidas disponibles
         HBox panelDireccionesCompartidas = new HBox(5);
-        panelDireccionesCompartidas.getChildren().add(new Label("Direcciones Compartidas Disponibles:"));
+        panelDireccionesCompartidas.getChildren().add(new Label("Compartidas disponibles:"));
 
         comboDireccionesCompartidas = new ComboBox<>();
-        comboDireccionesCompartidas.setPrefWidth(350);
+        comboDireccionesCompartidas.setPrefWidth(400);
         comboDireccionesCompartidas.setPromptText("Seleccione una dirección compartida");
 
         Button btnUsarDireccionCompartida = new Button("Usar");
-        btnUsarDireccionCompartida.setOnAction(e -> usarDireccionCompartida());
+        btnUsarDireccionCompartida.setOnAction(e -> {
+            Direccion seleccionada = comboDireccionesCompartidas.getValue();
+            if (seleccionada != null && !listaDirecciones.getItems().contains(seleccionada)) {
+                seleccionada.setTipoUso(rbPrincipal.isSelected() ? "PRINCIPAL" : "SECUNDARIO");
+                listaDirecciones.getItems().add(seleccionada);
+            }
+        });
 
         panelDireccionesCompartidas.getChildren().addAll(
                 comboDireccionesCompartidas, btnUsarDireccionCompartida
         );
 
         panel.getChildren().addAll(
+                titulo,
                 listaDirecciones,
+                panelTipoUso,
                 botonesDirecciones,
                 new Separator(),
                 panelDireccionesCompartidas
@@ -238,14 +285,13 @@ public class Main extends Application {
         tablaPersonas.getSelectionModel().selectedItemProperty().addListener(
                 (observable, oldValue, newValue) -> seleccionarPersona(newValue)
         );
-
         txtTelefono.setOnAction(e -> agregarTelefono());
     }
 
     private void cargarPersonas() {
         try {
             tablaPersonas.getItems().clear();
-            tablaPersonas.getItems().addAll(personaDAO.obtenerTodas());
+            tablaPersonas.getItems().addAll(personaService.obtenerTodasLasPersonas());
         } catch (SQLException e) {
             mostrarError("Error", "No se pudieron cargar las personas: " + e.getMessage());
         }
@@ -253,7 +299,7 @@ public class Main extends Application {
 
     private void cargarDireccionesCompartidas() {
         try {
-            List<Direccion> compartidas = direccionDAO.obtenerDireccionesCompartidas();
+            List<Direccion> compartidas = personaService.obtenerDireccionesCompartidas();
             comboDireccionesCompartidas.getItems().clear();
             comboDireccionesCompartidas.getItems().addAll(compartidas);
         } catch (SQLException e) {
@@ -268,11 +314,9 @@ public class Main extends Application {
             listaTelefonos.getItems().clear();
             listaTelefonos.getItems().addAll(persona.getTelefonos());
 
-            // Cargar direcciones
             listaDirecciones.getItems().clear();
             listaDirecciones.getItems().addAll(persona.getDirecciones());
 
-            // Recargar direcciones compartidas
             cargarDireccionesCompartidas();
         } else {
             limpiarCampos();
@@ -294,14 +338,11 @@ public class Main extends Application {
         }
     }
 
-    // NUEVOS MÉTODOS PARA DIRECCIONES
-
-    private void mostrarDialogoNuevaDireccion() {
+    private Direccion mostrarDialogoNuevaDireccion() {
         Dialog<Direccion> dialog = new Dialog<>();
         dialog.setTitle("Nueva Dirección");
         dialog.setHeaderText("Ingrese los datos de la nueva dirección");
 
-        // Crear formulario de dirección
         GridPane grid = new GridPane();
         grid.setHgap(10);
         grid.setVgap(10);
@@ -315,8 +356,8 @@ public class Main extends Application {
         txtNumInt.setPromptText("Número Interior (opcional)");
         TextField txtColonia = new TextField();
         txtColonia.setPromptText("Colonia");
-        TextField txtMunicipio = new TextField();
-        txtMunicipio.setPromptText("Municipio");
+        TextField txtCiudad = new TextField();
+        txtCiudad.setPromptText("Ciudad/Municipio");
         TextField txtEstado = new TextField();
         txtEstado.setPromptText("Estado");
         TextField txtCP = new TextField();
@@ -326,7 +367,7 @@ public class Main extends Application {
         comboTipo.getItems().addAll("CASA", "TRABAJO", "OTRO");
         comboTipo.setValue("CASA");
 
-        CheckBox checkCompartida = new CheckBox("¿Esta dirección puede ser compartida por otras personas?");
+        CheckBox checkCompartida = new CheckBox("Permitir que sea compartida");
 
         grid.add(new Label("Calle:"), 0, 0);
         grid.add(txtCalle, 1, 0);
@@ -336,8 +377,8 @@ public class Main extends Application {
         grid.add(txtNumInt, 1, 2);
         grid.add(new Label("Colonia:"), 0, 3);
         grid.add(txtColonia, 1, 3);
-        grid.add(new Label("Municipio:"), 0, 4);
-        grid.add(txtMunicipio, 1, 4);
+        grid.add(new Label("Ciudad:"), 0, 4);
+        grid.add(txtCiudad, 1, 4);
         grid.add(new Label("Estado:"), 0, 5);
         grid.add(txtEstado, 1, 5);
         grid.add(new Label("C.P.:"), 0, 6);
@@ -354,7 +395,7 @@ public class Main extends Application {
         dialog.setResultConverter(dialogButton -> {
             if (dialogButton == btnAgregar) {
                 if (txtCalle.getText().isEmpty() || txtNumExt.getText().isEmpty() ||
-                        txtColonia.getText().isEmpty() || txtMunicipio.getText().isEmpty() ||
+                        txtColonia.getText().isEmpty() || txtCiudad.getText().isEmpty() ||
                         txtEstado.getText().isEmpty() || txtCP.getText().isEmpty()) {
                     mostrarError("Error", "Todos los campos obligatorios deben ser llenados");
                     return null;
@@ -362,7 +403,7 @@ public class Main extends Application {
 
                 Direccion nuevaDireccion = new Direccion(
                         txtCalle.getText(), txtNumExt.getText(), txtColonia.getText(),
-                        txtMunicipio.getText(), txtEstado.getText(), txtCP.getText(),
+                        txtCiudad.getText(), txtEstado.getText(), txtCP.getText(),
                         comboTipo.getValue()
                 );
                 nuevaDireccion.setNumeroInterior(txtNumInt.getText());
@@ -372,16 +413,12 @@ public class Main extends Application {
             return null;
         });
 
-        dialog.showAndWait().ifPresent(direccion -> {
-            if (direccion != null) {
-                listaDirecciones.getItems().add(direccion);
-            }
-        });
+        return dialog.showAndWait().orElse(null);
     }
 
-    private void mostrarSeleccionDireccionExistente() {
+    private Direccion mostrarSeleccionDireccionExistente() {
         try {
-            List<Direccion> todasDirecciones = direccionDAO.obtenerDireccionesCompartidas();
+            List<Direccion> todasDirecciones = direccionRepository.obtenerDireccionesCompartidas();
 
             Dialog<Direccion> dialog = new Dialog<>();
             dialog.setTitle("Seleccionar Dirección Existente");
@@ -390,7 +427,7 @@ public class Main extends Application {
             ListView<Direccion> listaSeleccion = new ListView<>();
             listaSeleccion.getItems().addAll(todasDirecciones);
             listaSeleccion.setPrefHeight(300);
-            listaSeleccion.setPrefWidth(500);
+            listaSeleccion.setPrefWidth(600);
 
             dialog.getDialogPane().setContent(listaSeleccion);
 
@@ -404,28 +441,11 @@ public class Main extends Application {
                 return null;
             });
 
-            dialog.showAndWait().ifPresent(direccion -> {
-                if (direccion != null && !listaDirecciones.getItems().contains(direccion)) {
-                    listaDirecciones.getItems().add(direccion);
-                }
-            });
+            return dialog.showAndWait().orElse(null);
 
         } catch (SQLException e) {
             mostrarError("Error", "No se pudieron cargar las direcciones: " + e.getMessage());
-        }
-    }
-
-    private void eliminarDireccionSeleccionada() {
-        Direccion seleccionada = listaDirecciones.getSelectionModel().getSelectedItem();
-        if (seleccionada != null) {
-            listaDirecciones.getItems().remove(seleccionada);
-        }
-    }
-
-    private void usarDireccionCompartida() {
-        Direccion seleccionada = comboDireccionesCompartidas.getValue();
-        if (seleccionada != null && !listaDirecciones.getItems().contains(seleccionada)) {
-            listaDirecciones.getItems().add(seleccionada);
+            return null;
         }
     }
 
@@ -444,26 +464,34 @@ public class Main extends Application {
 
         Persona persona = new Persona(nombre);
         persona.setTelefonos(new ArrayList<>(listaTelefonos.getItems()));
-
-        // Agregar direcciones
         persona.setDirecciones(new ArrayList<>(listaDirecciones.getItems()));
 
-        try {
-            if (personaSeleccionada == null) {
-                personaDAO.insertar(persona);
-                mostrarInfo("Éxito", "Persona agregada correctamente");
-            } else {
-                persona.setId(personaSeleccionada.getId());
-                personaDAO.actualizar(persona);
-                mostrarInfo("Éxito", "Persona actualizada correctamente");
+        // Verificar que tenga al menos una dirección principal si tiene direcciones
+        if (!persona.getDirecciones().isEmpty()) {
+            boolean tienePrincipal = persona.getDirecciones().stream()
+                    .anyMatch(d -> "PRINCIPAL".equals(d.getTipoUso()));
+            if (!tienePrincipal) {
+                persona.getDirecciones().get(0).setTipoUso("PRINCIPAL");
             }
+        }
+
+        try {
+            if (personaSeleccionada != null) {
+                persona.setId(personaSeleccionada.getId());
+            }
+
+            personaService.guardarPersona(persona);
+
+            mostrarInfo("Éxito", personaSeleccionada == null ?
+                    "Persona agregada correctamente" :
+                    "Persona actualizada correctamente");
 
             cargarPersonas();
             limpiarCampos();
             tablaPersonas.getSelectionModel().clearSelection();
             cargarDireccionesCompartidas();
 
-        } catch (SQLException e) {
+        } catch (SQLException | IllegalArgumentException e) {
             mostrarError("Error", "No se pudo guardar: " + e.getMessage());
         }
     }
@@ -479,7 +507,7 @@ public class Main extends Application {
             alert.showAndWait().ifPresent(response -> {
                 if (response == ButtonType.OK) {
                     try {
-                        personaDAO.eliminar(personaSeleccionada.getId());
+                        personaService.eliminarPersona(personaSeleccionada.getId());
                         cargarPersonas();
                         limpiarCampos();
                         cargarDireccionesCompartidas();
@@ -497,6 +525,7 @@ public class Main extends Application {
         txtTelefono.clear();
         listaTelefonos.getItems().clear();
         listaDirecciones.getItems().clear();
+        personaSeleccionada = null;
     }
 
     private void mostrarError(String titulo, String mensaje) {
